@@ -34,7 +34,16 @@ def enforce_daily_song_rate_limit(request: Request) -> None:
 
 
 def get_client_ip(request: Request) -> str:
-    # Behind hosting providers, the real client IP is often passed in X-Forwarded-For.
+    # Prefer headers set by the hosting proxy (Cloudflare in front of Render),
+    # because the client cannot override them.
+    for header in settings.client_ip_headers:
+        value = request.headers.get(header)
+
+        if value and value.strip():
+            return value.strip()
+
+    # Fallback: X-Forwarded-For. Its first entry can be set by the client,
+    # so it is only used when no trusted proxy header is present.
     forwarded_for = request.headers.get("x-forwarded-for")
 
     if forwarded_for:

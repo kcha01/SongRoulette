@@ -1,10 +1,13 @@
 import random
-from datetime import date as date_type
+from datetime import date as date_type, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.daily_song import DailySong
 from app.schemas.recommendation import DailySongRequest, SongResponse
 from app.services.spotify_service import search_spotify_tracks
@@ -120,9 +123,15 @@ LOW_QUALITY_COMMON_KEYWORDS = [
 ]
 
 
+def get_today() -> date_type:
+    # The "day" follows the app time zone (Polish time by default), not the
+    # server clock, which is UTC on Render.
+    return datetime.now(ZoneInfo(settings.APP_TIMEZONE)).date()
+
+
 def get_daily_song(db: Session, request: DailySongRequest) -> SongResponse:
     # If an anonymous browser identifier is provided, return today's saved song.
-    today = date_type.today()
+    today = get_today()
 
     if request.anonymousId:
         existing_song = get_existing_daily_song(
@@ -139,12 +148,28 @@ def get_daily_song(db: Session, request: DailySongRequest) -> SongResponse:
 
     # Save the generated song only when we can identify the anonymous visitor.
     if request.anonymousId:
-        save_daily_song(
-            db=db,
-            request=request,
-            song=generated_song,
-            today=today,
-        )
+        try:
+            save_daily_song(
+                db=db,
+                request=request,
+                song=generated_song,
+                today=today,
+            )
+        except IntegrityError:
+            # Two parallel requests (e.g. a double click) generated a song for
+            # the same visitor. The unique index kept only one, so return it.
+            db.rollback()
+
+            saved_song = get_existing_daily_song(
+                db=db,
+                anonymous_id=request.anonymousId,
+                today=today,
+            )
+
+            if saved_song is None:
+                raise
+
+            return map_daily_song_to_response(saved_song)
 
     return generated_song
 
@@ -285,7 +310,7 @@ def matches_selected_era(
     if release_year is None:
         return False
 
-    current_year = date_type.today().year
+    current_year = get_today().year
 
     if request.era == "new":
         return current_year - 1 <= release_year <= current_year
@@ -468,7 +493,7 @@ def get_era_query(request: DailySongRequest) -> str | None:
     if not request.era or request.era == "any":
         return None
 
-    current_year = date_type.today().year
+    current_year = get_today().year
 
     if request.era == "new":
         return f"year:{current_year - 1}-{current_year}"

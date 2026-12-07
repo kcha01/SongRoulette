@@ -27,6 +27,25 @@ class Settings:
         os.getenv("SONGS_DAILY_RATE_LIMIT_PER_HOUR", "20")
     )
 
+    # Time zone that decides when a new "daily" song becomes available.
+    APP_TIMEZONE: str = os.getenv("APP_TIMEZONE", "Europe/Warsaw")
+
+    # Headers checked (in order) for the real client IP used by the rate limiter.
+    # Render sits behind Cloudflare, which overwrites these headers, so clients
+    # cannot spoof them the way they can spoof X-Forwarded-For.
+    CLIENT_IP_HEADERS: str = os.getenv(
+        "CLIENT_IP_HEADERS",
+        "cf-connecting-ip,true-client-ip",
+    )
+
+    @property
+    def client_ip_headers(self) -> list[str]:
+        return [
+            header.strip().lower()
+            for header in self.CLIENT_IP_HEADERS.split(",")
+            if header.strip()
+        ]
+
     @property
     def cors_origins(self) -> list[str]:
         return [
