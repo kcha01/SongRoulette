@@ -8,6 +8,8 @@ Pick a mood, genre and era, or let the roulette surprise you with a fully random
 
 **Live demo:** [song-roulette-gray.vercel.app](https://song-roulette-gray.vercel.app)
 
+![SongRoulette main page with mood, genre and era options and today's song pick](docs/screenshots/main_page.PNG)
+
 ## Features
 
 - One daily song per visitor, no login required
