@@ -16,30 +16,27 @@ function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  // Current time, refreshed every second only while a cooldown is active.
+  const [now, setNow] = useState(() => Date.now());
+
+  const cooldownSeconds = cooldownUntil
+    ? Math.max(0, Math.ceil((cooldownUntil - now) / 1000))
+    : 0;
 
   useEffect(() => {
     if (!cooldownUntil) {
-      setCooldownSeconds(0);
       return;
     }
 
-    const updateCooldown = () => {
-      const secondsLeft = Math.max(
-        0,
-        Math.ceil((cooldownUntil - Date.now()) / 1000),
-      );
+    const intervalId = window.setInterval(() => {
+      const currentTime = Date.now();
 
-      setCooldownSeconds(secondsLeft);
+      setNow(currentTime);
 
-      if (secondsLeft === 0) {
+      if (currentTime >= cooldownUntil) {
         setCooldownUntil(null);
       }
-    };
-
-    updateCooldown();
-
-    const intervalId = window.setInterval(updateCooldown, 1000);
+    }, 1000);
 
     return () => {
       window.clearInterval(intervalId);
@@ -66,7 +63,10 @@ function Home() {
         setError(error.message);
 
         if (error.retryAfterSeconds) {
-          setCooldownUntil(Date.now() + error.retryAfterSeconds * 1000);
+          const currentTime = Date.now();
+
+          setNow(currentTime);
+          setCooldownUntil(currentTime + error.retryAfterSeconds * 1000);
         }
 
         return;

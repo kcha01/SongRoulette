@@ -1,4 +1,4 @@
-import {NavLink} from "react-router";
+import { NavLink } from "react-router";
 
 function Navbar() {
     return (
@@ -18,17 +18,6 @@ function Navbar() {
             }
           >
             Home
-          </NavLink>
-
-          <NavLink
-            to="/login"
-            className={({ isActive }) =>
-              isActive
-                ? "text-sm font-medium text-primary"
-                : "text-sm font-medium text-muted-foreground hover:text-primary"
-            }
-          >
-            Login
           </NavLink>
         </div>
       </nav>
