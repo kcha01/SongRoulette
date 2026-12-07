@@ -1,3 +1,6 @@
+import threading
+import time
+
 import httpx
 from fastapi import HTTPException
 
@@ -7,8 +10,42 @@ from app.core.config import settings
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_SEARCH_URL = "https://api.spotify.com/v1/search"
 
+# Refresh the token a bit before Spotify says it expires.
+TOKEN_EXPIRY_MARGIN_SECONDS = 60
+
+# Client Credentials tokens are valid for about an hour, so one token is shared
+# by all requests instead of asking Spotify for a new one before every search.
+_token_lock = threading.Lock()
+_cached_token: str | None = None
+_cached_token_expires_at: float = 0.0
+
 
 def get_spotify_access_token() -> str:
+    global _cached_token, _cached_token_expires_at
+
+    with _token_lock:
+        if _cached_token and time.monotonic() < _cached_token_expires_at:
+            return _cached_token
+
+        token, expires_in = request_spotify_access_token()
+
+        _cached_token = token
+        _cached_token_expires_at = (
+            time.monotonic() + max(expires_in - TOKEN_EXPIRY_MARGIN_SECONDS, 0)
+        )
+
+        return token
+
+
+def clear_spotify_token_cache() -> None:
+    global _cached_token, _cached_token_expires_at
+
+    with _token_lock:
+        _cached_token = None
+        _cached_token_expires_at = 0.0
+
+
+def request_spotify_access_token() -> tuple[str, int]:
     # Client Credentials Flow: used for backend-to-Spotify communication.
     if not settings.SPOTIFY_CLIENT_ID or not settings.SPOTIFY_CLIENT_SECRET:
         raise HTTPException(
@@ -42,7 +79,7 @@ def get_spotify_access_token() -> str:
 
     data = response.json()
 
-    return data["access_token"]
+    return data["access_token"], int(data.get("expires_in", 3600))
 
 
 def test_spotify_connection() -> dict:
@@ -62,22 +99,12 @@ def search_spotify_tracks(
     offset: int = 0,
 ) -> list[dict]:
     # Search Spotify catalog for tracks matching a query.
-    access_token = get_spotify_access_token()
+    response = send_spotify_search_request(query, limit, offset)
 
-    response = httpx.get(
-        SPOTIFY_SEARCH_URL,
-        params={
-            "q": query,
-            "type": "track",
-            "market": "PL",
-            "limit": limit,
-            "offset": offset,
-        },
-        headers={
-            "Authorization": f"Bearer {access_token}",
-        },
-        timeout=10,
-    )
+    if response.status_code == 401:
+        # The cached token was rejected (e.g. revoked early), so get a fresh one once.
+        clear_spotify_token_cache()
+        response = send_spotify_search_request(query, limit, offset)
 
     if response.status_code == 429:
         raise spotify_rate_limit_exception(response)
@@ -97,6 +124,29 @@ def search_spotify_tracks(
     items = data.get("tracks", {}).get("items", [])
 
     return [map_spotify_track(item) for item in items]
+
+
+def send_spotify_search_request(
+    query: str,
+    limit: int,
+    offset: int,
+) -> httpx.Response:
+    access_token = get_spotify_access_token()
+
+    return httpx.get(
+        SPOTIFY_SEARCH_URL,
+        params={
+            "q": query,
+            "type": "track",
+            "market": "PL",
+            "limit": limit,
+            "offset": offset,
+        },
+        headers={
+            "Authorization": f"Bearer {access_token}",
+        },
+        timeout=10,
+    )
 
 
 def spotify_rate_limit_exception(response: httpx.Response) -> HTTPException:
